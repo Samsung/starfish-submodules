@@ -1,4 +1,9 @@
 {% import 'util.cpp' as util_macro %}
+{% if function.custom %}
+{% call util_macro.ifdef(function.flags) %}
+extern ValueRef* {{ function.name }}{{ name }}Function(ExecutionStateRef* state, ValueRef* thisValue, size_t argc, ValueRef** argv, bool isNewExpression);
+{% endcall %}
+{% else %}
 {%- macro gen_check_arg(type, aname) -%}
     {% if type.nullable %}
 ({{ aname }}->isUndefinedOrNull() || {{ util_macro.gen_check_type(type, aname)|trim }})
@@ -115,4 +120,4 @@ static ValueRef* {{ function.name }}Function(ExecutionStateRef* state, ValueRef*
 }
 {% endif %}
 
-
+{% endif %}

@@ -226,6 +226,11 @@ class StarfishIRHandler():
         if high is not None:
           bounds.append('argCount <= %d' % high)
         subop['arg_count_condition'] = ' && '.join(bounds)
+    # A custom overload set resolves the distinguishing argument in its binding.
+    if all(subop.get('custom') and subop.get('flags') == operations[0].get('flags')
+           for subop in operations):
+      op['custom'] = True
+      op['flags'] = operations[0].get('flags', [])
     op['max_arg_count'] = max_arg_count
     # Web IDL: an overloaded operation's length is its shortest overload's.
     op['min_passed_count'] = min(subop['min_passed_count'] for subop in operations)
