@@ -262,6 +262,9 @@ class StarfishIRHandler():
       self._check_constructor(constructor)
       if not constructor.get('unimplemented', False):
         call_with = constructor.get('call_with', False)
+    iterable = interface.get('iterable') or []
+    for index in range(len(iterable)):
+      self._change_types(iterable, index, False)
     # Check attr
     for attr in interface.get('attributes'):
       self._check_attr(attr)
