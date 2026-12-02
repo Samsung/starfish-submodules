@@ -288,13 +288,7 @@ static ValueRef* entriesFunction(ExecutionStateRef* state, ValueRef* thisValue, 
                 arrayObj->set(state, ValueRef::create(0), ValueRef::create(toJSString(key.value())));
 
                 // Set Value
-                {% if valueType == 'Optional<String*>' %}
-                arrayObj->set(state, ValueRef::create(1), ValueRef::create(toJSString(value.value())));
-                {% elif valueType == 'Optional<ScriptValue>' %}
-                arrayObj->set(state, ValueRef::create(1), value.value());
-                {% else %}
-                arrayObj->set(state, ValueRef::create(1), value.value()->scriptValue());
-                {% endif %}
+                arrayObj->set(state, ValueRef::create(1), {{ util_macro.gen_native_to_jsvalue(types[1], 'value.value()') }});
                 return std::make_pair(arrayObj, false);
             }
             return std::make_pair(ValueRef::createUndefined(), true);
@@ -332,13 +326,7 @@ static ValueRef* valuesFunction(ExecutionStateRef* state, ValueRef* thisValue, s
             {{ valueType }} value;
             if (iterationSource->next(state, key, value) && value.hasValue()) {
                 // Set Value
-                {% if valueType == 'Optional<String*>' %}
-                return std::make_pair(ValueRef::create(toJSString(value.value())), false);
-                {% elif valueType == 'Optional<ScriptValue>' %}
-                return std::make_pair(value.value(), false);
-                {% else %}
-                return std::make_pair(value.value()->scriptValue(), false);
-                {% endif %}
+                return std::make_pair({{ util_macro.gen_native_to_jsvalue(types[1], 'value.value()') }}, false);
             }
             return std::make_pair(ValueRef::createUndefined(), true);
 
@@ -349,7 +337,7 @@ static ValueRef* valuesFunction(ExecutionStateRef* state, ValueRef* thisValue, s
 
 static ValueRef* forEachFunction(ExecutionStateRef* state, ValueRef* thisValue, size_t argc, ValueRef** argv, bool isNewExpression) {
     GENERATE_THIS_AND_CHECK_TYPE({{name}});
-    ValueRef* receiver = thisValue;
+    ValueRef* receiver = argc > 1 ? argv[1] : ValueRef::createUndefined();
     if (argc == 0) {
         auto msg = StringRef::createFromASCII("Failed to execute 'forEach' on '{{name}}'");
         state->throwException(TypeErrorObjectRef::create(state, msg));
@@ -359,9 +347,6 @@ static ValueRef* forEachFunction(ExecutionStateRef* state, ValueRef* thisValue, 
     if (!arg->isCallable()) {
         auto msg = StringRef::createFromASCII("Failed to execute 'forEach' on '{{name}}'");
         state->throwException(TypeErrorObjectRef::create(state, msg));
-    }
-    if (argc == 2) {
-        receiver = argv[1];
     }
 
     ObjectRef* fn = (ObjectRef*)arg;
@@ -383,13 +368,7 @@ static ValueRef* forEachFunction(ExecutionStateRef* state, ValueRef* thisValue, 
         if (!v.hasValue()) {
             funcArgv[0] = ValueRef::createNull();
         } else {
-        {% if valueType == 'Optional<String*>' %}
-            funcArgv[0] = createScriptString(v.value());
-        {% elif valueType == 'Optional<ScriptValue>' %}
-            funcArgv[0] = v.value();
-        {% else %}
-            funcArgv[0] = v.value()->scriptValue();
-        {% endif %}
+            funcArgv[0] = {{ util_macro.gen_native_to_jsvalue(types[1], 'v.value()') }};
         }
 
         funcArgv[2] = originalObj->scriptValue();
