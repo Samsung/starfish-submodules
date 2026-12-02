@@ -95,6 +95,7 @@ def _hd_extattr_value_t(namefrom, nameto, default, target, extattr):
     return True
   return False
 
+_hd_extattr_has_flag = partial(_hd_extattr_bool_t, 'HasFlag', 'has_flag', True)
 _hd_extattr_unimplemented = partial(_hd_extattr_bool_t, 'Unimplemented', 'unimplemented', True)
 _hd_extattr_treatnull = partial(_hd_extattr_value_t, 'TreatNullAs', 'treat_null_as', None)
 _hd_extattr_clamp = partial(_hd_extattr_bool_t, 'Clamp', 'clamp', True)
@@ -378,6 +379,7 @@ class StarfishIDLReader():
                          child.GetChildren(),
                          [_hd_extattr_clamp,
                           _hd_extattr_treatnull,
+                          _hd_extattr_has_flag,
                           _hd_extattr_rename,
                           _hd_extattr_unimplemented])
     return result

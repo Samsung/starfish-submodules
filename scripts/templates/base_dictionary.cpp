@@ -113,6 +113,9 @@ ValueRef* toValueRefFrom{{name}}(ExecutionStateRef* state, const {{name}}& from)
     ObjectRef* result = ObjectRef::create(state);
 {% for key in members %}
     {% if not key.unimplemented %}
+    {% if key.has_flag %}
+    if (from.has{{util_macro.gen_attr_name(key)|first_word_capitalize}}()) {
+    {% endif %}
     {% set vname = 'value%d'|format(loop.index - 1) %}
     {% set use_nullable = util_macro.is_non_nullable_type(key.type.kind) and key.type.nullable %}
     {{ util_macro.gen_declare_return_value(key.type, vname)|trim }}
@@ -169,6 +172,9 @@ ValueRef* toValueRefFrom{{name}}(ExecutionStateRef* state, const {{name}}& from)
     result->set(state, ValueRef::create(StringRef::createFromASCII("{{ util_macro.gen_attr_name(key) }}")), ValueRef::create({{ util_macro.gen_attr_name(key) }}ArrayObj));
     {% else %}
     result->set(state, ValueRef::create(StringRef::createFromASCII("{{ util_macro.gen_attr_name(key) }}")), {{ util_macro.gen_native_to_jsvalue(key.type, vname) }});
+    {% endif %}
+    {% if key.has_flag %}
+    }
     {% endif %}
     {% endif %}
 {% endfor %}
