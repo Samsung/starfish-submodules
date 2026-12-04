@@ -156,6 +156,14 @@ public:
 
     {{ name }}& operator=(const {{ name }}& other)
     {
+        {% if has_sequence_type(data) %}
+        // A member holding a vector is assigned below, not constructed, so
+        // storage last used by another member must first read as an empty
+        // vector: a value constructor initializes only its own member.
+        if (m_type != other.m_type) {
+            memset(&m_data, 0x00, sizeof(ValueData));
+        }
+        {% endif %}
         m_type = other.m_type;
         switch (m_type) {
 {% for item in data %}
