@@ -189,74 +189,7 @@ void bindUnscopables{{ name }}(ScriptBindingInstance* instance, ObjectRef* targe
 }
 {% endif %}
 
-{% if iterable or maplike %}
-{% if iterable|length == 1 %}
-static ValueRef* entriesFunction(ExecutionStateRef* state, ValueRef* thisValue, size_t argc, ValueRef** argv, bool isNewExpression) {
-    GENERATE_THIS_AND_CHECK_TYPE({{name}});
-    ObjectRef* obj = thisValue->toObject(state);
-    ValueRef* fn = state->context()->globalObject()->arrayPrototype()->getOwnProperty(state, StringRef::createFromASCII("entries"));
-    return fn->call(state, obj, 0, nullptr);
-}
-
-static ValueRef* keysFunction(ExecutionStateRef* state, ValueRef* thisValue, size_t argc, ValueRef** argv, bool isNewExpression) {
-    GENERATE_THIS_AND_CHECK_TYPE({{name}});
-    ObjectRef* obj = thisValue->toObject(state);
-    ValueRef* fn = state->context()->globalObject()->arrayPrototype()->getOwnProperty(state, StringRef::createFromASCII("keys"));
-    return fn->call(state, obj, 0, nullptr);
-}
-
-static ValueRef* valuesFunction(ExecutionStateRef* state, ValueRef* thisValue, size_t argc, ValueRef** argv, bool isNewExpression) {
-    GENERATE_THIS_AND_CHECK_TYPE({{name}});
-    ObjectRef* obj = thisValue->toObject(state);
-    ValueRef* fn = state->context()->globalObject()->arrayPrototype()->getOwnProperty(state, StringRef::createFromASCII("values"));
-    return fn->call(state, obj, 0, nullptr);
-}
-
-static ValueRef* forEachFunction(ExecutionStateRef* state, ValueRef* thisValue, size_t argc, ValueRef** argv, bool isNewExpression) {
-    GENERATE_THIS_AND_CHECK_TYPE({{name}});
-
-    ValueRef* receiver = thisValue;
-    if (argc == 0) {
-        auto msg = StringRef::createFromASCII("Failed to execute 'forEach' on '{{name}}'");
-        state->throwException(TypeErrorObjectRef::create(state, msg));
-    }
-
-    ValueRef* arg = argv[0];
-    if (!arg->isCallable()) {
-        auto msg = StringRef::createFromASCII("Failed to execute 'forEach' on '{{name}}'");
-        state->throwException(TypeErrorObjectRef::create(state, msg));
-    }
-    if (argc == 2) {
-        receiver = argv[1];
-    }
-
-    ScriptBindingInstance* instance = fetchScriptBindingInstance(state->context());
-    ObjectRef* iterator = thisValue->toObject(state)->get(state, state->context()->vmInstance()->iteratorSymbol())->call(state, thisValue, 0, nullptr)->toObject(state);
-    ObjectRef* fn = arg->asObject();
-    ValueRef** funcArgv = ALLOCA(sizeof(ValueRef*) * 3, ValueRef*);
-
-    ValueRef* nextString = instance->stringNext();
-    ValueRef* doneString = instance->stringDone();
-    ValueRef* valueString = instance->stringValue();
-    ValueRef* keyIndex = ValueRef::create(0);
-    ValueRef* valIndex = ValueRef::create(1);
-
-    size_t index = 0;
-    while (true) {
-        ObjectRef* result = iterator->get(state, nextString)->call(state, iterator, 0, nullptr)->toObject(state);
-        if (result->get(state, doneString)->toBoolean(state)) {
-            break;
-        }
-        funcArgv[0] = result->get(state, valueString);
-        funcArgv[1] = ValueRef::create(index++);
-        funcArgv[2] = originalObj->scriptValue();
-        fn->call(state, receiver, 3, funcArgv);
-    }
-
-    return ValueRef::createUndefined();
-}
-
-{% else %}
+{% if iterable|length == 2 or maplike %}
 {% set types = iterable if iterable else maplike.types %}
 {% set keyType = util_macro.gen_type_str(types[0], True) %}
 {% set valueType = util_macro.gen_type_str(types[1], True) %}
@@ -376,7 +309,6 @@ static ValueRef* forEachFunction(ExecutionStateRef* state, ValueRef* thisValue, 
     }
     return ValueRef::createUndefined();
 }
-{% endif %}
 
 void bindIterable{{ name }}(ScriptBindingInstance* instance, ObjectRef* targetObject)
 {
@@ -408,11 +340,10 @@ void bindIterable{{ name }}(ScriptBindingInstance* instance, ObjectRef* targetOb
                 ValueRef::create(StringRef::createFromASCII("forEach")),
                 ValueRef::create(forEachFn),
                 true, true, true);
-        {% set iteratorSymbolFunc = 'valuesFn' if iterable|length == 1 else 'entriesFn' %}
         {# https://webidl.spec.whatwg.org/#js-iterable: @@iterator is not enumerable. #}
         targetObject->defineDataProperty(state,
                 ValueRef::create(context->vmInstance()->iteratorSymbol()),
-                ValueRef::create({{ iteratorSymbolFunc }}),
+                ValueRef::create(entriesFn),
                 true, false, true);
 
         return ValueRef::createUndefined();
@@ -604,7 +535,9 @@ FunctionObjectRef* binding{{ name }}(
         {% if has_unscopable %}
         bindUnscopables{{ name }}(scriptBindingInstance, targetObject);
         {% endif %}
-        {% if iterable or maplike %}
+        {% if has_own_indexed_getter or iterable|length == 1 %}
+        scriptBindingInstance->bindIndexedIterator(state, targetObject, {{ "true" if iterable|length == 1 else "false" }});
+        {% elif iterable|length == 2 or maplike %}
         bindIterable{{ name }}(scriptBindingInstance, targetObject);
         {% endif %}
         {% if maplike %}

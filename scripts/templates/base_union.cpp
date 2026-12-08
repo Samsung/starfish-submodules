@@ -70,6 +70,15 @@ extern ValueRef* toValueRefFrom{{ subtype.name }}(ExecutionStateRef* state, cons
         {% set _ = glob.update({'use_string':true, 'type':subtype}) %}
     {% endif %}
 {% endfor %}
+{# Web IDL selects a dictionary for null or undefined before a string.
+   Keep the generated feature guard when that member is build-conditional. #}
+{% for subtype in data if subtype.kind == 'Dictionary' %}
+    {%- call util_macro.ifdef_and_exposed(subtype.flags, subtype.exposed, args.exposed) %}
+    if (from->isUndefinedOrNull()) {
+        return {{ name }}::create{{ subtype.name }}(to{{ subtype.name }}FromValueRef(state, from));
+    }
+    {%- endcall -%}
+{% endfor %}
 {% if glob.use_string == true %}
     if (from->isUndefined()) {
         return {{ name }}::create{{ glob.type.name }}({{ util_macro.gen_esvalue_to_native(glob.type, 'ValueRef::createUndefined()', False) }});
@@ -109,7 +118,11 @@ extern ValueRef* toValueRefFrom{{ subtype.name }}(ExecutionStateRef* state, cons
     {%- endcall -%}
 {% endfor %}
 
+{% if glob.use_string == true %}
+    return {{ name }}::create{{ glob.type.name }}({{ util_macro.gen_esvalue_to_native(glob.type, 'from', False) }});
+{% else %}
     return {{name}}();
+{% endif %}
 }
 
 ValueRef* toValueRefFrom{{ name }}(ExecutionStateRef* state, const {{ name }}& from)

@@ -416,6 +416,7 @@ class StarfishIDLReader():
   def _gen_ir_attribute(self, node):
     # print(dump_node(node))
     result = _gen_basic_named(node)
+    _set_boolean_prop(result, node, 'STATIC', 'static')
     _set_boolean_prop(result, node, 'INHERIT', 'inherit')
     IRUtils.set_prop_to_dict(result, 'unimplemented', self.treat_as_unimpl)
     has_setter = False if node.GetProperty('READONLY') else True
@@ -428,6 +429,7 @@ class StarfishIDLReader():
         _handle_extattrs(result,
                          child.GetChildren(),
                          [_hd_extattr_flags,
+                          _hd_extattr_exposed,
                           _hd_extattr_unimplemented,
                           _hd_extattr_treatnull,
                           _hd_extattr_object_opt,
@@ -729,6 +731,8 @@ class StarfishIDLReader():
     IRUtils.set_prop_to_dict(result, 'static_interface', static_interface)
     if result.pop('_custom_descriptor', False):
       descriptor['custom'] = True
+    if 'indexed_getter' in descriptor:
+      IRUtils.set_prop_to_dict(result, 'has_own_indexed_getter', True)
     if descriptor:
       IRUtils.set_prop_to_dict(result, 'descriptor', descriptor)
     IRUtils.set_prop_to_dict(result, 'file_path', self.file_path)
