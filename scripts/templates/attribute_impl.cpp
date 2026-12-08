@@ -3,11 +3,11 @@
 {% else %}
 {% import 'util.cpp' as util_macro %}
 {%- macro gen_call_getter(vname, owner, attribute, indent) -%}
-{{ '%s = %s->%s();'|format(vname, owner, util_macro.gen_attr_name(attribute))|indent(indent, True) }}
+{{ '%s = %s%s%s();'|format(vname, name if attribute.static else owner, '::' if attribute.static else '->', util_macro.gen_attr_name(attribute))|indent(indent, True) }}
 {%- endmacro -%}
 
 {%- macro gen_call_setter(owner, attribute, indent) -%}
-{{ '%s->set%s(value0);'|format(owner, util_macro.gen_attr_name(attribute)|first_word_capitalize)|indent(indent, True) }}
+{{ '%s%sset%s(value0);'|format(name if attribute.static else owner, '::' if attribute.static else '->', util_macro.gen_attr_name(attribute)|first_word_capitalize)|indent(indent, True) }}
 {%- endmacro -%}
 
 {%- macro gen_call_setter_if_non_null(vname, attribute, indent) -%}
@@ -38,7 +38,7 @@ static ValueRef* {{ util_macro.gen_getter_function(attribute, name) }}(Execution
     {% endif %}
     {% elif name.endswith('WorkerGlobalScope') %}
     GENERATE_WORKER_GLOBALSCOPE({{name}});
-    {% else %}
+    {% elif not attribute.static %}
     GENERATE_THIS_AND_CHECK_TYPE({{ name }});
     {% if name == 'Location' %}
     {% if attribute.getter.cross_origin %}
@@ -116,7 +116,7 @@ static ValueRef* {{ util_macro.gen_setter_function(attribute, name) }}(Execution
     {% endif %}
     {% elif name.endswith('WorkerGlobalScope') %}
     GENERATE_WORKER_GLOBALSCOPE({{name}});
-    {% else %}
+    {% elif not attribute.static %}
     GENERATE_THIS_AND_CHECK_TYPE({{ name }});
     {% if name == 'Location' %}
     {% if attribute.setter.cross_origin %}
