@@ -119,6 +119,7 @@ extern ValueRef* toValueRefFrom{{ subtype.name }}(ExecutionStateRef* state, cons
 {% endfor %}
 
 {% if glob.use_string == true %}
+    // Any other value converts with ToString; https://webidl.spec.whatwg.org/#es-union
     return {{ name }}::create{{ glob.type.name }}({{ util_macro.gen_esvalue_to_native(glob.type, 'from', False) }});
 {% else %}
     return {{name}}();
