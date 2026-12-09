@@ -74,7 +74,8 @@
                 styles.push(aDiv.style.width);
                 styles.push(aDiv.style.height);
                 styles.push(window.getComputedStyle(aDiv, null).getPropertyValue("background-position").trim().split(/\s+/).join("_"));
-                styles.push(aDiv.style.backgroundSize);                
+                // The name keeps the one-value form; it serializes as "<width> auto".
+                styles.push(aDiv.style.backgroundSize.replace(/ auto$/, ""));
                 styles.push(aDiv.style.backgroundRepeat);
             });
             
