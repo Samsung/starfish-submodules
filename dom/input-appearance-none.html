@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta name="pixel-test">
+    <style>
+        * {
+            font-family: Ahem;
+        }
+        /* appearance: none removes the native widget painting, but the
+           value text and caret of the input are content and must still
+           paint (a common CSS-reset pattern). */
+        input {
+            appearance: none;
+            font-size: 20px;
+            width: 400px;
+            height: 30px;
+            margin: 10px;
+        }
+    </style>
+
+</head>
+
+<body>
+    <input id="text" type="text" value="AAAA">
+    <br>
+    <input id="pass" type="password" value="bbbb">
+</body>
+<script>
+    function testStart() {
+        screenShot("input-appearance-none.png", function () {
+            testImgDiff("input-appearance-none.png", "input-appearance-none_expected.png");
+            testEnd();
+        });
+    }
+    window.setTimeout(testStart, 1000);
+</script>
+
+</html>
