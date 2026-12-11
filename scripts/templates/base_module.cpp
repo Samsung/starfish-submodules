@@ -79,6 +79,7 @@
 {%- endmacro -%}
 
 #include "StarfishConfig.h"
+#include "binding/BindingInterface.h"
 #include "binding/ScriptBindingInstance.h"
 #include "binding/ScriptWrappable.h"
 {% for item in include_paths|sort %}
@@ -158,32 +159,6 @@ void attachUnforgeables{{ name }}(ScriptBindingInstance* instance, ObjectRef* ta
         attachUnforgeables{{ parent.name }}(instance, targetObject);
         {% endif %}
         {{ bind_common(condition_unforgeable_fn) }}
-        return ValueRef::createUndefined();
-    }, instance, targetObject);
-}
-{% endif %}
-
-{% if has_unscopable %}
-void bindUnscopables{{ name }}(ScriptBindingInstance* instance, ObjectRef* targetObject)
-{
-    ContextRef* context = instance->scriptContext();
-    Evaluator::execute(context, [](ExecutionStateRef* state, ScriptBindingInstance* instance, ObjectRef* targetObject) -> ValueRef* {
-        ContextRef* context = instance->scriptContext();
-        ObjectRef* unscopableObject = ObjectRef::create(state);
-        {% for attribute in attributes %}
-            {% if attribute.unscopable %}
-        unscopableObject->defineDataProperty(state, StringRef::createFromASCII("{{ attribute.name }}"),
-                ValueRef::create(true), true, true, true);
-            {% endif %}
-        {% endfor %}
-        {% for function in functions %}
-            {% if function.unscopable %}
-        unscopableObject->defineDataProperty(state, StringRef::createFromASCII("{{ function.name }}"),
-                ValueRef::create(true), true, true, true);
-            {% endif %}
-        {% endfor %}
-        targetObject->defineDataProperty(state, context->vmInstance()->unscopablesSymbol(),
-                unscopableObject, false, false, true);
         return ValueRef::createUndefined();
     }, instance, targetObject);
 }
@@ -355,13 +330,8 @@ void bindIterable{{ name }}(ScriptBindingInstance* instance, ObjectRef* targetOb
 static ValueRef* getFunction(ExecutionStateRef* state, ValueRef* thisValue, size_t argc, ValueRef** argv, bool isNewExpression)
 {
     GENERATE_THIS_AND_CHECK_TYPE({{name}});
-    size_t argCount = argc;
-    if (argCount < 1) {
-        char buffer[2];
-        snprintf(buffer, 2, "%zu", argCount);
-        COMPOSE_MESSAGE(reason, ARGS_NOT_ENOUGH, "1", buffer);
-        COMPOSE_MESSAGE(msg, FAILED_TO_EXECUTE, "get", "{{name}}", reason);
-        THROW_EXCEPTION(msg);
+    if (argc < 1) {
+        throwBindingArgumentCountError(state, "{{ name }}", "get", "1", argc, __MODULE__, __LINE__);
     }
 
     ValueRef* arg0 = argv[0];
@@ -388,13 +358,8 @@ static ValueRef* getFunction(ExecutionStateRef* state, ValueRef* thisValue, size
 static ValueRef* hasFunction(ExecutionStateRef* state, ValueRef* thisValue, size_t argc, ValueRef** argv, bool isNewExpression)
 {
     GENERATE_THIS_AND_CHECK_TYPE({{name}});
-    size_t argCount = argc;
-    if (argCount < 1) {
-        char buffer[2];
-        snprintf(buffer, 2, "%zu", argCount);
-        COMPOSE_MESSAGE(reason, ARGS_NOT_ENOUGH, "1", buffer);
-        COMPOSE_MESSAGE(msg, FAILED_TO_EXECUTE, "has", "{{name}}", reason);
-        THROW_EXCEPTION(msg);
+    if (argc < 1) {
+        throwBindingArgumentCountError(state, "{{ name }}", "has", "1", argc, __MODULE__, __LINE__);
     }
 
     ValueRef* arg0 = argv[0];
@@ -411,13 +376,8 @@ static ValueRef* hasFunction(ExecutionStateRef* state, ValueRef* thisValue, size
 static ValueRef* setFunction(ExecutionStateRef* state, ValueRef* thisValue, size_t argc, ValueRef** argv, bool isNewExpression)
 {
     GENERATE_THIS_AND_CHECK_TYPE({{name}});
-    size_t argCount = argc;
-    if (argCount < 2) {
-        char buffer[2];
-        snprintf(buffer, 2, "%zu", argCount);
-        COMPOSE_MESSAGE(reason, ARGS_NOT_ENOUGH, "2", buffer);
-        COMPOSE_MESSAGE(msg, FAILED_TO_EXECUTE, "set", "{{name}}", reason);
-        THROW_EXCEPTION(msg);
+    if (argc < 2) {
+        throwBindingArgumentCountError(state, "{{ name }}", "set", "2", argc, __MODULE__, __LINE__);
     }
 
     ValueRef* arg0 = argv[0];
@@ -444,13 +404,8 @@ static ValueRef* setFunction(ExecutionStateRef* state, ValueRef* thisValue, size
 static ValueRef* deleteFunction(ExecutionStateRef* state, ValueRef* thisValue, size_t argc, ValueRef** argv, bool isNewExpression)
 {
     GENERATE_THIS_AND_CHECK_TYPE({{name}});
-    size_t argCount = argc;
-    if (argCount < 1) {
-        char buffer[2];
-        snprintf(buffer, 2, "%zu", argCount);
-        COMPOSE_MESSAGE(reason, ARGS_NOT_ENOUGH, "1", buffer);
-        COMPOSE_MESSAGE(msg, FAILED_TO_EXECUTE, "delete", "{{name}}", reason);
-        THROW_EXCEPTION(msg);
+    if (argc < 1) {
+        throwBindingArgumentCountError(state, "{{ name }}", "delete", "1", argc, __MODULE__, __LINE__);
     }
  
     ValueRef* arg0 = argv[0];
@@ -527,13 +482,13 @@ FunctionObjectRef* binding{{ name }}(
         ContextRef* context = scriptBindingInstance->scriptContext();
         {% include 'constructor_bind.cpp' ignore missing %}
 
-        ObjectRef* targetObject = {{ name }}PrototypeObj;
-
-        targetObject->defineDataProperty(state, context->vmInstance()->toStringTagSymbol(),
-                ctorInfo.m_name->string(), false, false, true);
+        ObjectRef* targetObject = binding.prototype;
 
         {% if has_unscopable %}
-        bindUnscopables{{ name }}(scriptBindingInstance, targetObject);
+        defineBindingUnscopables(scriptBindingInstance, targetObject, {
+            {% for attribute in attributes if attribute.unscopable %}"{{ attribute.name }}", {% endfor %}
+            {% for function in functions if function.unscopable %}"{{ function.name }}", {% endfor %}
+        });
         {% endif %}
         {% if has_own_indexed_getter or iterable|length == 1 %}
         scriptBindingInstance->bindIndexedIterator(state, targetObject, {{ "true" if iterable|length == 1 else "false" }});
@@ -552,6 +507,9 @@ FunctionObjectRef* binding{{ name }}(
 {% if generate_init_and_is or not static_interface %}
 void {{ name }}::init(ScriptBindingInstance* instance, void* domObjectPointer)
 {
+    {% if not primary_global and not descriptor and not has_unforgeable %}
+    initializeBindingObject(instance, domObjectPointer, m_object, &ScriptBindingInstance::fn{{ name }});
+    {% else %}
     ContextRef* context = instance->scriptContext();
     Evaluator::execute(context, [](ExecutionStateRef* state, ScriptBindingInstance* instance, void* domObjectPointer, {{ name }}* self) -> ValueRef* {
         ContextRef* context = instance->scriptContext();
@@ -573,13 +531,14 @@ void {{ name }}::init(ScriptBindingInstance* instance, void* domObjectPointer)
         {% endif %}
         return ValueRef::createUndefined();
     }, instance, domObjectPointer, this);
+    {% endif %}
 
     postInit(instance);
 }
 
-bool {{ name }}::is{{ name }}() const
+const ScriptWrappable::BindingTypes& {{ name }}::bindingTypes() const
 {
-    return true;
+    return bindingTypesFor<{{ name }}>();
 }
 {% endif %}
 

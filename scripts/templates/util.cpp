@@ -378,21 +378,13 @@ if (!{{ gen_check_type(type, aname)|trim }}) {
           (not arg.type.unrestricted) %}
 if (!std::isfinite({{names.vname}})) {
             {% if names.attrname %}
-    COMPOSE_MESSAGE(reason, ARG_TYPE_IS_NONFINITE);
-    COMPOSE_MESSAGE(msg, FAILED_TO_SET_PROPERTY, "{{names.attrname}}", "{{names.name}}", reason);
-    THROW_EXCEPTION(msg);
+    throwBindingSetterError(state, "{{names.name}}", "{{names.attrname}}", ARG_TYPE_IS_NONFINITE, __MODULE__, __LINE__);
             {% elif names.fname %}
-    COMPOSE_MESSAGE(reason, ARG_TYPE_IS_NONFINITE);
-    COMPOSE_MESSAGE(msg, FAILED_TO_EXECUTE, "{{names.fname}}", "{{names.name}}", reason);
-    THROW_EXCEPTION(msg);
+    throwBindingOperationError(state, "{{names.name}}", "{{names.fname}}", ARG_TYPE_IS_NONFINITE, __MODULE__, __LINE__);
             {% elif names.kname %}
-    COMPOSE_MESSAGE(reason, ARG_TYPE_IS_NONFINITE);
-    COMPOSE_MESSAGE(msg, FAILED_TO_SET_PROPERTY, "{{names.attrname}}", "{{names.name}}", reason);
-    THROW_EXCEPTION(msg);
+    throwBindingSetterError(state, "{{names.name}}", "{{names.attrname}}", ARG_TYPE_IS_NONFINITE, __MODULE__, __LINE__);
             {% else %}
-    COMPOSE_MESSAGE(reason, ARG_TYPE_IS_NONFINITE);
-    COMPOSE_MESSAGE(msg, FAILED_TO_CONSTRUCT, "{{names.name}}", reason);
-    THROW_EXCEPTION(msg);
+    throwBindingConstructorError(state, "{{names.name}}", ARG_TYPE_IS_NONFINITE, __MODULE__, __LINE__);
             {% endif %}
 }
     {% endif %}
