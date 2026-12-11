@@ -59,12 +59,7 @@ static ValueRef* {{ util_macro.gen_getter_function(attribute, name) }}(Execution
     {% if attribute.getter.return.kind.startswith('ObservableArrayOf') %}
     return ValueRef::create(originalObj->{{ util_macro.gen_attr_name(attribute) }}ObservableArray(state));
     {% elif attribute.reflect %}
-    {% if attribute.getter.return.name == 'boolean' %}
-    return ValueRef::create(originalObj->getAttribute(fetchStaticStrings(state->context())->m_{{ attribute.reflect }}).hasValue());
-    {% else %}
-    Optional<String*> result = originalObj->getAttribute(fetchStaticStrings(state->context())->m_{{ attribute.reflect }});
-    return ValueRef::create(toJSString(result.hasValue() ? result.getValue() : String::emptyString));
-    {% endif %}
+    return getReflected{{ 'Boolean' if attribute.getter.return.name == 'boolean' else 'String' }}(state, originalObj, &StaticStrings::m_{{ attribute.reflect }});
     {% else %}
     {% if attribute.getter.return.name == 'EventHandlerNonNull' %}
         {# ignore x it is just a trick to set entry on dict type #}
@@ -134,16 +129,7 @@ static ValueRef* {{ util_macro.gen_setter_function(attribute, name) }}(Execution
     {% if attribute.setter.arguments[0].type.kind.startswith('ObservableArrayOf') %}
     originalObj->set{{ util_macro.gen_attr_name(attribute)|first_word_capitalize }}FromObservableArray(state, argv[0]);
     {% elif attribute.reflect %}
-    {% if attribute.getter.return.name == 'boolean' %}
-    bool value = argv[0]->toBoolean(state);
-    if (value) {
-        originalObj->setAttribute(fetchStaticStrings(state->context())->m_{{ attribute.reflect }}, String::emptyString);
-    } else {
-        originalObj->removeAttribute(fetchStaticStrings(state->context())->m_{{ attribute.reflect }});
-    }
-    {% else %}
-    originalObj->setAttribute(fetchStaticStrings(state->context())->m_{{ attribute.reflect }}, toBrowserString(state, argv[0]));
-    {% endif %}
+    setReflected{{ 'Boolean' if attribute.getter.return.name == 'boolean' else 'String' }}(state, originalObj, &StaticStrings::m_{{ attribute.reflect }}, argv[0]);
     {% else %}
     {% set arg = attribute.setter.arguments[0] %}
     {% if arg.type.name == 'EventHandlerNonNull' %}
