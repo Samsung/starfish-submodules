@@ -624,6 +624,8 @@ return {{ gen_native_to_jsvalue(type, vname) }};
     {% set use_nullable = is_non_nullable_type(return_type.kind) and return_type.nullable %}
     {% if return_type.name == 'void' or return_type.name == 'undefined'-%}
     return ValueRef::createUndefined();
+    {%- elif return_type.name == 'EventListener' and return_type.kind == 'Callback' and return_type.nullable -%}
+    return bindingEventHandlerValue({{ vname }});
     {%- elif use_nullable -%}
     if (!{{ vname }}.hasValue()) {
         return ValueRef::createNull();
