@@ -3,15 +3,18 @@
 import argparse
 import os
 import pprint
-import json
 import sys
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import ExitStack
+from functools import lru_cache, partial
 from math import log10
+from tempfile import TemporaryDirectory
 
 from starfish_idl_reader import gen_ir_from_file, merge_irs, apply_types
 from starfish_interface_collection import gen_interface_collection
 
 try:
-  from jinja2 import Environment, FileSystemLoader
+  from jinja2 import Environment, FileSystemBytecodeCache, FileSystemLoader
 except ImportError:
   print("Error: Jinja2 not found")
   print("Exiting...")
@@ -31,81 +34,87 @@ NUMBER_TYPE_NAMES = ['short', 'long', 'long long', 'float', 'double', 'unsigned 
 STRONG_TYPE_KINDS = ['Sequence', 'Dictionary', 'Typeref', 'Promise', 'SpecialType']
 HAS_SEQUENCE_TYPE_KINDS = ['MediaTrackConstraints']
 
-_root_dir=None
-_out_dir=None
-
-def print_skip_msg(name, reason):
-  print("> Skip generating code for '" + name + "': " + reason)
-
-def generate_code(ir, args):
-  print("Generating binding code...")
-  interfaces = ir['interfaces']
-
-  gen_interface_collection(interfaces, os.path.join(STARFISH_PATH, args.out_path), STRICT_MODE)
-
-  for key in interfaces:
-    interface = interfaces[key]
+def binding_tasks(ir):
+  for interface in ir['interfaces'].values():
     if interface.get('unimplemented', False):
       continue
     if interface.get('partial_interface', False):
       continue
-    template = 'base_module.cpp'
-    generate_code_with_template(interface, interface['name'] + 'Binding.cpp', template, args)
+    yield interface, interface['name'] + 'Binding.cpp', 'base_module.cpp'
 
-  dictionaries = ir['dictionaries']
-  for key in dictionaries:
-    dictionary = dictionaries[key]
+  for dictionary in ir['dictionaries'].values():
     if dictionary.get('unimplemented', False):
-      # print_skip_msg(dictionary.get('name'), "Unimplemented dictionary")
       continue
-    generate_code_with_template(dictionary, dictionary['name'] + 'Binding.cpp', 'base_dictionary.cpp', args)
+    yield dictionary, dictionary['name'] + 'Binding.cpp', 'base_dictionary.cpp'
 
-  for key in ir['unions']:
-    union = ir['unions'][key]
+  for union in ir['unions'].values():
     if union.get('unimplemented', False):
       continue
-    generate_code_with_template(union, union['name'] + 'Union.h', 'base_union.h', args)
-    generate_code_with_template(union, union['name'] + 'Binding.cpp', 'base_union.cpp', args)
+    yield union, union['name'] + 'Union.h', 'base_union.h'
+    yield union, union['name'] + 'Binding.cpp', 'base_union.cpp'
 
-def generate_code_with_template(ir, out_name, template, args):
-  ir['args'] = args
+def render_binding(task, args, cache_dir):
+  ir, out_name, template = task
+  context = dict(ir, args=args)
+  env = binding_environment(args.root_path, cache_dir)
+  code = env.get_template(template).render(**context)
+  ir_log = (ir['name'] + 'Idl' + IR_EXT, pprint.pformat(context)) if args.log_idl else None
+  return out_name, code, ir_log
 
-  template = env.get_template(template)
-
+def generate_code(ir, args, workers, cache_dir):
+  print("Generating binding code...")
   binding_path = os.path.join(STARFISH_PATH, args.out_path)
-  if not os.path.exists(binding_path):
-    raise Exception("Out path \"" + binding_path + "\" doesn't exist")
+  gen_interface_collection(ir['interfaces'], binding_path, STRICT_MODE)
 
-  with open(os.path.join(binding_path, out_name), 'w') as w:
-    ret = template.render(**ir)
-    w.write(ret)
+  # Publish in generation order, including IR logs shared by a union's two files.
+  render = partial(render_binding, args=args, cache_dir=cache_dir)
+  tasks = binding_tasks(ir)
+  results = workers.map(render, tasks, chunksize=4) if workers else map(render, tasks)
+  for out_name, code, ir_log in results:
+    with open(os.path.join(binding_path, out_name), 'w') as w:
+      w.write(code)
     print("> Generated Code \"{}\"".format(out_name))
-    # print(ret)
-
-  if args.log_idl:
-    path = ir['name'] + 'Idl' + IR_EXT
-    with open(os.path.join(binding_path, path), 'w') as w:
-      w.write(pprint.pformat(ir))
+    if ir_log:
+      path, contents = ir_log
+      with open(os.path.join(binding_path, path), 'w') as w:
+        w.write(contents)
       print("Logged IR to \"{}\"".format(path))
 
-def prerun_all(dir_path, file_alone=None):
+def idl_tasks(dir_path):
+  for root, _, files in os.walk(dir_path):
+    for filename in files:
+      if os.path.splitext(filename)[-1] != '.idl':
+        continue
+      unimplemented = 'unimpl_' in filename
+      if STRICT_MODE or not unimplemented:
+        yield os.path.join(root, filename), unimplemented
+
+def parse_idl(task):
+  file_path, unimplemented = task
+  return task, gen_ir_from_file(file_path, treat_as_unimpl=unimplemented)
+
+def parsed_idls(dir_path, workers):
+  tasks = idl_tasks(dir_path)
+  if workers is None:
+    yield from map(parse_idl, tasks)
+    return
+
+  # PLY can write its tables on the first parse of a clean checkout.
+  # Finish that parse before workers can try to build the same tables.
+  first = next(tasks, None)
+  if first is not None:
+    yield parse_idl(first)
+    yield from workers.map(parse_idl, tasks, chunksize=8)
+
+def prerun_all(dir_path, file_alone=None, workers=None):
   result = {}
   file_result = None
-  for (root, dirs, files) in os.walk(dir_path):
-    for f in files:
-      if os.path.splitext(f)[-1] != '.idl':
-        continue
-      file_path = os.path.join(root, f)
-      if 'unimpl_' in f:
-        if STRICT_MODE:
-          ir = gen_ir_from_file(file_path, treat_as_unimpl=True)
-          merge_irs(result, ir)
-        continue
-      ir = gen_ir_from_file(file_path)
-      merge_irs(result, ir)
-      if file_path == file_alone:
-        print("Generated IR from {}".format(file_path))
-        file_result = ir
+  # Executor.map preserves input order even when a later file finishes first.
+  for (file_path, unimplemented), ir in parsed_idls(dir_path, workers):
+    merge_irs(result, ir)
+    if not unimplemented and file_path == file_alone:
+      print("Generated IR from {}".format(file_path))
+      file_result = ir
   apply_types(result, result)
   # pprint.pprint(result, indent='2')
   if file_result:
@@ -140,8 +149,8 @@ def filter_first_word_capitalize(word):
 
   return word[0].upper() + word[1:]
 
-def filter_to_header_path(inputtxt):
-  return inputtxt.replace(_root_dir, '') + '.h'
+def filter_to_header_path(inputtxt, root_dir):
+  return inputtxt.replace(root_dir, '') + '.h'
 
 def filter_to_union_header_path(union_name):
   return union_name + 'Union.h'
@@ -149,36 +158,18 @@ def filter_to_union_header_path(union_name):
 def filter_digit(num):
   return int(log10(num)) + 1
 
-if __name__ == "__main__":
-  argparser = argparse.ArgumentParser()
-  argparser.add_argument("root_path", help="root directiory to start")
-  argparser.add_argument("out_path", help="out directiory to write file")
-  argparser.add_argument("-f", "--file", help="specify an idl file")
-  argparser.add_argument("-l", "--log-idl", action='store_true',
-                         dest="log_idl", help="flag to log idl")
-  argparser.add_argument("--exposed", default="Window", choices=["Window", "Worker"],
-                         help="collect interfaces of the exposed module(Window or Worker)")
-
-  args = argparser.parse_args()
-  # Argument validation
-  if not os.path.isdir(args.root_path):
-    print('ERR: Invalid root path \'' + args.root_path + '\'')
-    sys.exit(1)
-  if args.file is not None and \
-     (not os.path.isfile(args.file) or not args.file.endswith('.idl')):
-    print('ERR: Invalid file \'' + args.file + '\'')
-    sys.exit(1)
-  if not os.path.exists(args.out_path):
-    os.makedirs(args.out_path)
-
+@lru_cache(maxsize=1)
+def binding_environment(root_path, cache_dir):
+  root_dir = root_path if root_path.endswith('/') else root_path + '/'
+  cache = FileSystemBytecodeCache(cache_dir) if cache_dir else None
   env = Environment(loader=FileSystemLoader(TEMPLATES_PATH), trim_blocks=True,
-                    lstrip_blocks=True)
+                    lstrip_blocks=True, auto_reload=False, bytecode_cache=cache)
   # Set custom filters
   env.filters['assert_true'] = filter_assert_true
   env.filters['assert_false'] = filter_assert_false
   env.filters['to_arg_syntax'] = filter_to_argument_syntax
   env.filters['first_word_capitalize'] = filter_first_word_capitalize
-  env.filters['to_h_path'] = filter_to_header_path
+  env.filters['to_h_path'] = partial(filter_to_header_path, root_dir=root_dir)
   env.filters['to_union_h_path'] = filter_to_union_header_path
   env.filters['digit'] = filter_digit
 
@@ -191,19 +182,64 @@ if __name__ == "__main__":
   env.globals['strict_mode'] = STRICT_MODE
   env.globals['has_sequence_type_kinds']= HAS_SEQUENCE_TYPE_KINDS
 
-  # with open(MODULES_FILE, 'r') as r:
-  #  sf_modules = json.loads(r.read())
-  _root_dir = args.root_path
-  if not _root_dir.endswith('/'):
-    _root_dir = _root_dir + '/'
+  return env
 
-  _out_dir = args.out_path
-  if not _out_dir.endswith('/'):
-    _out_dir = _out_dir + '/'
+def prepare_template(name, root_path, cache_dir):
+  binding_environment(root_path, cache_dir).get_template(name)
 
-  if args.file is not None:
-    all_irs, file_ir = prerun_all(args.root_path, args.file)
-    generate_code(file_ir, args)
+def default_jobs():
+  if hasattr(os, 'process_cpu_count'):
+    cpus = os.process_cpu_count()
+  elif hasattr(os, 'sched_getaffinity'):
+    cpus = len(os.sched_getaffinity(0))
   else:
-    all_irs = prerun_all(args.root_path)
-    generate_code(all_irs, args)
+    cpus = os.cpu_count()
+  return min(cpus or 1, 16)
+
+if __name__ == "__main__":
+  argparser = argparse.ArgumentParser()
+  argparser.add_argument("root_path", help="root directory to start")
+  argparser.add_argument("out_path", help="output directory")
+  argparser.add_argument("-f", "--file", help="specify an idl file")
+  argparser.add_argument("-l", "--log-idl", action='store_true',
+                         dest="log_idl", help="flag to log idl")
+  argparser.add_argument("--exposed", default="Window", choices=["Window", "Worker"],
+                         help="collect interfaces of the exposed module(Window or Worker)")
+  argparser.add_argument("-j", "--jobs", type=int, default=default_jobs(),
+                         help="number of IDL parsing and rendering processes (default: up to 16)")
+
+  args = argparser.parse_args()
+  jobs = args.jobs
+  if jobs < 1:
+    argparser.error("--jobs must be at least 1")
+  # Keep build parallelism out of template arguments and logged IR.
+  del args.jobs
+
+  if not os.path.isdir(args.root_path):
+    print('ERR: Invalid root path \'' + args.root_path + '\'')
+    sys.exit(1)
+  if args.file is not None and \
+     (not os.path.isfile(args.file) or not args.file.endswith('.idl')):
+    print('ERR: Invalid file \'' + args.file + '\'')
+    sys.exit(1)
+  if not os.path.exists(args.out_path):
+    os.makedirs(args.out_path)
+
+  with ExitStack() as stack:
+    workers = None
+    cache_dir = None
+    preparation = ()
+    if jobs > 1:
+      cache_dir = stack.enter_context(TemporaryDirectory(prefix="starfish-binding-"))
+      workers = stack.enter_context(ProcessPoolExecutor(max_workers=jobs))
+      env = binding_environment(args.root_path, cache_dir)
+      prepare = partial(prepare_template, root_path=args.root_path, cache_dir=cache_dir)
+      # Compile alongside IDL parsing and let all workers reuse the bytecode.
+      preparation = workers.map(prepare, env.list_templates())
+
+    ir = prerun_all(args.root_path, args.file, workers)
+    for _ in preparation:
+      pass
+    if args.file is not None:
+      _, ir = ir
+    generate_code(ir, args, workers, cache_dir)
