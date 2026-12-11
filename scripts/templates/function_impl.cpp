@@ -17,9 +17,7 @@
 
 {%- macro gen_check_getter_code() -%}
     if (argc < 1) {
-        COMPOSE_MESSAGE(reason, ARGS_NOT_ENOUGH, "1", "0");
-        COMPOSE_MESSAGE(msg, FAILED_TO_EXECUTE, "{{ function.name }}", "{{ name }}", reason);
-        THROW_EXCEPTION(msg);
+        throwBindingArgumentCountError(state, "{{ name }}", "{{ function.name }}", "1", argc, __MODULE__, __LINE__);
     }
 {%- endmacro -%}
 
@@ -63,8 +61,7 @@ if (validArgCount == {{function.min_passing_count|string}}) {
 {{ gen_native_call_impl(return_type, uniformed_call)|indent(spaces, True) }}
     {% if function.raises_exception %}
     } catch (DOMException* e) {
-        state->throwException(e->scriptValue());
-        STARFISH_RELEASE_ASSERT_SHOULD_NOT_BE_HERE();
+        rethrowBindingDOMException(state, e, __MODULE__, __LINE__);
     }
     {%- endif %}
 {%- endmacro -%}
@@ -78,8 +75,7 @@ if (validArgCount == {{function.min_passing_count|string}}) {
             return ValueRef::createUndefined();
         }
     } catch (DOMException* e) {
-        state->throwException(e->scriptValue());
-        STARFISH_RELEASE_ASSERT_SHOULD_NOT_BE_HERE();
+        rethrowBindingDOMException(state, e, __MODULE__, __LINE__);
     }
     {% endif %}
     {% elif name.endswith('WorkerGlobalScope') %}
@@ -93,8 +89,7 @@ if (validArgCount == {{function.min_passing_count|string}}) {
             return ValueRef::createUndefined();
         }
     } catch (DOMException* e) {
-        state->throwException(e->scriptValue());
-        STARFISH_RELEASE_ASSERT_SHOULD_NOT_BE_HERE();
+        rethrowBindingDOMException(state, e, __MODULE__, __LINE__);
     }
     {% endif %}
     {% endif %}
@@ -107,12 +102,7 @@ if (validArgCount == {{function.min_passing_count|string}}) {
     {% if min_passed_count != 0 and not skip_type_check %}
     size_t argCount = argc;
     if (argCount < {{ min_passed_count }}) {
-        {% set siz = min_passed_count|digit + 1 %}
-        char buffer[{{ siz }}];
-        snprintf(buffer, {{ siz }}, "%zu", argCount);
-        COMPOSE_MESSAGE(reason, ARGS_NOT_ENOUGH, "{{ min_passed_count }}", buffer);
-        COMPOSE_MESSAGE(msg, FAILED_TO_EXECUTE, "{{ fnname }}", "{{ name }}", reason);
-        THROW_EXCEPTION(msg);
+        throwBindingArgumentCountError(state, "{{ name }}", "{{ fnname }}", "{{ min_passed_count }}", argCount, __MODULE__, __LINE__);
     }
     {% endif %}
     {% if not uniformed_call %}

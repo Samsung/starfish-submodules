@@ -108,8 +108,7 @@ static ValueRef* {{ function.name }}Function{{ 'Steps' if rejects }}(ExecutionSt
         {% endif %}
     {% endfor %}
     {% if generate_exception.flag == true %}
-    COMPOSE_MESSAGE(msg, FAILED_TO_EXECUTE, "{{ function.name }}", "{{ name }}", SIGNATURE_NOT_FOUND);
-    THROW_EXCEPTION(msg);
+    throwBindingOperationError(state, "{{ name }}", "{{ function.name }}", SIGNATURE_NOT_FOUND, __MODULE__, __LINE__);
     {% endif %}
 }
 {% if rejects %}

@@ -33,8 +33,7 @@ static ValueRef* {{ name|lower }}Constructor(ExecutionStateRef* state, ValueRef*
     {% set uniformed_call = (max_arg == min_passing_count) %}
     {% set need_counting = (not uniformed_call) and max_arg - constructor.min_passed_count > 1 %}
     if (!newTarget) {
-        COMPOSE_MESSAGE(msg, CALLED_CONSTRUCTOR_WITHOUT_NEW, "{{ name }}");
-        THROW_EXCEPTION(msg);
+        throwBindingConstructorWithoutNew(state, "{{ name }}", __MODULE__, __LINE__);
     }
 
     {% if constructor.cereactions %}
@@ -42,14 +41,8 @@ static ValueRef* {{ name|lower }}Constructor(ExecutionStateRef* state, ValueRef*
     {% endif %}
 
     {% if min_passed_count != 0 %}
-    size_t argCount = argc;
-    if (argCount < {{ min_passed_count }}) {
-        {% set siz = min_passed_count|digit + 1 %}
-        char buffer[{{ siz }}];
-        snprintf(buffer, {{ siz }}, "%zu", argCount);
-        COMPOSE_MESSAGE(reason, ARGS_NOT_ENOUGH, "{{ min_passed_count }}", buffer);
-        COMPOSE_MESSAGE(msg, FAILED_TO_CONSTRUCT, "{{ name }}", reason);
-        THROW_EXCEPTION(msg);
+    if (argc < {{ min_passed_count }}) {
+        throwBindingArgumentCountError(state, "{{ name }}", {}, "{{ min_passed_count }}", argc, __MODULE__, __LINE__);
     }
     {% endif %}
     {% if not uniformed_call %}
@@ -89,21 +82,14 @@ static ValueRef* {{ name|lower }}Constructor(ExecutionStateRef* state, ValueRef*
     try {
         {{ test_macro_a()|trim()|indent(4) }}
     } catch (DOMException* e) {
-        state->throwException(e->scriptValue());
-        STARFISH_RELEASE_ASSERT_SHOULD_NOT_BE_HERE();
+        rethrowBindingDOMException(state, e, __MODULE__, __LINE__);
     }
     {% else %}
     {{ test_macro_a()|trim() }}
     {% endif %}
 
     if (newTarget.value() != fetchScriptBindingInstance(state->context())->fn{{ name }}()) {
-        ValueRef* proto = ValueRef::createUndefined();
-        if (newTarget->isFunctionObject()) {
-            proto = newTarget->asFunctionObject()->getFunctionPrototype(state);
-        } else {
-            proto = newTarget->get(state, scriptStringPrototype(fetchScriptBindingInstance(state->context())));
-        }
-        result->scriptObject()->setPrototype(state, proto);
+        setDerivedBindingPrototype(state, newTarget.value(), result);
     }
 
     return result->scriptValue();

@@ -10,8 +10,7 @@
 {% if exist %}
 {{ 'try {
 %s} catch (DOMException* e) {
-    state->throwException(e->scriptValue());
-    STARFISH_RELEASE_ASSERT_SHOULD_NOT_BE_HERE();
+    rethrowBindingDOMException(state, e, __MODULE__, __LINE__);
 }'|format(caller())|indent(indent, true) }}
 {% else %}
 {{ caller() }}

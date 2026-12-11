@@ -99,6 +99,7 @@
 {%- endmacro -%}
 
 #include "StarfishConfig.h"
+#include "binding/BindingInterface.h"
 #include "binding/ScriptBindingInstance.h"
 #include "binding/ScriptWrappable.h"
 {% for item in include_paths|sort %}
@@ -190,7 +191,7 @@ FunctionObjectRef* binding{{ name }}(
     return Evaluator::execute(context, [](ExecutionStateRef* state, ScriptBindingInstance* scriptBindingInstance) -> ValueRef* {
     {% include 'constructor_bind.cpp' ignore missing %}
 
-        ObjectRef* targetObject = {{ name }}PrototypeObj;
+        ObjectRef* targetObject = binding.prototype;
         {{ bind_common(condition_binding_fn) }}
         return {{ name }}Function;
     }, scriptBindingInstance).result.asFunctionObject();
@@ -244,9 +245,9 @@ void WindowProxy::init(ScriptBindingInstance* instance, void* domObjectPointer)
     }, instance, domObjectPointer);
 }
 
-bool Window::isWindow() const
+const ScriptWrappable::BindingTypes& Window::bindingTypes() const
 {
-    return true;
+    return bindingTypesFor<Window>();
 }
 
 bool WindowProxy::isWindowProxy() const

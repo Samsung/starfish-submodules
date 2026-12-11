@@ -32,8 +32,7 @@ static ValueRef* {{ util_macro.gen_getter_function(attribute, name) }}(Execution
             return ValueRef::createUndefined();
         }
     } catch (DOMException* e) {
-        state->throwException(e->scriptValue());
-        STARFISH_RELEASE_ASSERT_SHOULD_NOT_BE_HERE();
+        rethrowBindingDOMException(state, e, __MODULE__, __LINE__);
     }
     {% endif %}
     {% elif name.endswith('WorkerGlobalScope') %}
@@ -47,8 +46,7 @@ static ValueRef* {{ util_macro.gen_getter_function(attribute, name) }}(Execution
             return ValueRef::createUndefined();
         }
     } catch (DOMException* e) {
-        state->throwException(e->scriptValue());
-        STARFISH_RELEASE_ASSERT_SHOULD_NOT_BE_HERE();
+        rethrowBindingDOMException(state, e, __MODULE__, __LINE__);
     }
     {% endif %}
     {% endif %}
@@ -83,8 +81,7 @@ static ValueRef* {{ util_macro.gen_getter_function(attribute, name) }}(Execution
     {{ gen_call_getter('result', property_owner, attribute, indent_callexp) }}
     {% if need_catch %}
     } catch (DOMException* e) {
-        state->throwException(e->scriptValue());
-        STARFISH_RELEASE_ASSERT_SHOULD_NOT_BE_HERE();
+        rethrowBindingDOMException(state, e, __MODULE__, __LINE__);
     }
     {% endif %}
     {{ util_macro.handle_return(attribute.getter.return)|trim }}
@@ -110,8 +107,7 @@ static ValueRef* {{ util_macro.gen_setter_function(attribute, name) }}(Execution
             return ValueRef::createUndefined();
         }
     } catch (DOMException* e) {
-        state->throwException(e->scriptValue());
-        STARFISH_RELEASE_ASSERT_SHOULD_NOT_BE_HERE();
+        rethrowBindingDOMException(state, e, __MODULE__, __LINE__);
     }
     {% endif %}
     {% elif name.endswith('WorkerGlobalScope') %}
@@ -125,8 +121,7 @@ static ValueRef* {{ util_macro.gen_setter_function(attribute, name) }}(Execution
             return ValueRef::createUndefined();
         }
     } catch (DOMException* e) {
-        state->throwException(e->scriptValue());
-        STARFISH_RELEASE_ASSERT_SHOULD_NOT_BE_HERE();
+        rethrowBindingDOMException(state, e, __MODULE__, __LINE__);
     }
     {% endif %}
     {% endif %}
@@ -175,8 +170,7 @@ static ValueRef* {{ util_macro.gen_setter_function(attribute, name) }}(Execution
     {% endif %}
     {% if need_catch %}
     } catch (DOMException* e) {
-        state->throwException(e->scriptValue());
-        STARFISH_RELEASE_ASSERT_SHOULD_NOT_BE_HERE();
+        rethrowBindingDOMException(state, e, __MODULE__, __LINE__);
     }
     {% endif %}
     {% endif %}
