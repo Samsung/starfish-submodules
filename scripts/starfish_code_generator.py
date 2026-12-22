@@ -2,11 +2,14 @@
 
 import argparse
 import os
+import pickle
 import pprint
+import subprocess
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import ExitStack
 from functools import lru_cache, partial
+from itertools import zip_longest
 from math import log10
 from tempfile import TemporaryDirectory
 
@@ -33,6 +36,51 @@ POINTER_TYPE_KINDS = ['Typeref', 'Callback', 'Promise', 'SpecialType']
 NUMBER_TYPE_NAMES = ['short', 'long', 'long long', 'float', 'double', 'unsigned long', 'unsigned short', 'unsigned long long']
 STRONG_TYPE_KINDS = ['Sequence', 'Dictionary', 'Typeref', 'Promise', 'SpecialType']
 HAS_SEQUENCE_TYPE_KINDS = ['MediaTrackConstraints']
+
+class SubprocessWorkers:
+  """Run ordered batches without a multiprocessing queue or shared semaphore."""
+
+  def __init__(self, max_workers):
+    self.max_workers = max_workers
+
+  def map(self, function, tasks, chunksize=1):
+    tasks = list(tasks)
+    batch_count = min(self.max_workers, (len(tasks) + chunksize - 1) // chunksize)
+    if not batch_count:
+      return
+
+    with TemporaryDirectory(prefix="starfish-binding-batches-") as directory, ExitStack() as stack:
+      workers = []
+      for index in range(batch_count):
+        input_path = os.path.join(directory, "input-{}".format(index))
+        output_path = os.path.join(directory, "output-{}".format(index))
+        with open(input_path, 'wb') as stream:
+          pickle.dump((function, tasks[index::batch_count]), stream, pickle.HIGHEST_PROTOCOL)
+        command = [sys.executable, __file__, "--worker-batch", input_path, output_path]
+        # Let CPython use posix_spawn. The regular launch can exit before exec
+        # on older ARM QEMU user mode. Python opens these files close-on-exec.
+        process = stack.enter_context(subprocess.Popen(command, close_fds=False))
+        workers.append((process, output_path))
+
+      results = []
+      for process, output_path in workers:
+        status = process.wait()
+        if status:
+          raise RuntimeError("Binding worker exited with status {}".format(status))
+        with open(output_path, 'rb') as stream:
+          results.append(pickle.load(stream))
+
+    # A batch contains every Nth input. Interleave the results in input order.
+    missing = object()
+    for row in zip_longest(*results, fillvalue=missing):
+      yield from (result for result in row if result is not missing)
+
+def run_worker_batch(input_path, output_path):
+  # The parent creates both paths in its private temporary directory.
+  with open(input_path, 'rb') as stream:
+    function, tasks = pickle.load(stream)
+  with open(output_path, 'wb') as stream:
+    pickle.dump(list(map(function, tasks)), stream, pickle.HIGHEST_PROTOCOL)
 
 def binding_tasks(ir):
   for interface in ir['interfaces'].values():
@@ -197,6 +245,10 @@ def default_jobs():
   return min(cpus or 1, 16)
 
 if __name__ == "__main__":
+  if len(sys.argv) == 4 and sys.argv[1] == "--worker-batch":
+    run_worker_batch(*sys.argv[2:])
+    sys.exit(0)
+
   argparser = argparse.ArgumentParser()
   argparser.add_argument("root_path", help="root directory to start")
   argparser.add_argument("out_path", help="output directory")
@@ -208,12 +260,16 @@ if __name__ == "__main__":
   argparser.add_argument("-j", "--jobs", type=int, default=default_jobs(),
                          help="number of IDL parsing and rendering processes (default: up to 16)")
 
+  argparser.add_argument("--subprocess-workers", action="store_true",
+                         help="use subprocess batches for parallel generation")
+
   args = argparser.parse_args()
   jobs = args.jobs
+  subprocess_workers = args.subprocess_workers
   if jobs < 1:
     argparser.error("--jobs must be at least 1")
   # Keep build parallelism out of template arguments and logged IR.
-  del args.jobs
+  del args.jobs, args.subprocess_workers
 
   if not os.path.isdir(args.root_path):
     print('ERR: Invalid root path \'' + args.root_path + '\'')
@@ -231,11 +287,17 @@ if __name__ == "__main__":
     preparation = ()
     if jobs > 1:
       cache_dir = stack.enter_context(TemporaryDirectory(prefix="starfish-binding-"))
-      workers = stack.enter_context(ProcessPoolExecutor(max_workers=jobs))
       env = binding_environment(args.root_path, cache_dir)
       prepare = partial(prepare_template, root_path=args.root_path, cache_dir=cache_dir)
-      # Compile alongside IDL parsing and let all workers reuse the bytecode.
-      preparation = workers.map(prepare, env.list_templates())
+      if subprocess_workers:
+        workers = SubprocessWorkers(jobs)
+        # Populate the cache without launching a separate set of workers.
+        for template in env.list_templates():
+          prepare(template)
+      else:
+        workers = stack.enter_context(ProcessPoolExecutor(max_workers=jobs))
+        # Compile alongside IDL parsing and let all workers reuse the bytecode.
+        preparation = workers.map(prepare, env.list_templates())
 
     ir = prerun_all(args.root_path, args.file, workers)
     for _ in preparation:
