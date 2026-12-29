@@ -22,7 +22,10 @@
 {% if attribute.getter.custom %}
 extern ValueRef* {{ util_macro.gen_getter_function(attribute, name) }}(ExecutionStateRef* state, ValueRef* thisValue, size_t argc, ValueRef** argv, bool isNewExpression);
 {% else %}
-static ValueRef* {{ util_macro.gen_getter_function(attribute, name) }}(ExecutionStateRef* state, ValueRef* thisValue, size_t argc, ValueRef** argv, bool isNewExpression)
+{# https://webidl.spec.whatwg.org/#dfn-attribute-getter: the getter of an
+   attribute of a promise type rejects with whatever its steps throw. #}
+{% set rejects = attribute.getter.return.kind == 'Promise' %}
+static ValueRef* {{ util_macro.gen_getter_function(attribute, name) }}{{ 'Steps' if rejects }}(ExecutionStateRef* state, ValueRef* thisValue, size_t argc, ValueRef** argv, bool isNewExpression)
 {
     {% if name == 'Window' %}
     GENERATE_WINDOW();
@@ -82,6 +85,13 @@ static ValueRef* {{ util_macro.gen_getter_function(attribute, name) }}(Execution
     {{ util_macro.handle_return(attribute.getter.return)|trim }}
     {% endif %}
 }
+{% if rejects %}
+
+static ValueRef* {{ util_macro.gen_getter_function(attribute, name) }}(ExecutionStateRef* state, ValueRef* thisValue, size_t argc, ValueRef** argv, bool isNewExpression)
+{
+    return callPromiseOperation(state, thisValue, argc, argv, isNewExpression, {{ util_macro.gen_getter_function(attribute, name) }}Steps);
+}
+{% endif %}
 {% endif %}
 {% endif %}
 {% if attribute.put_forwards %}
